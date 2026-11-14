@@ -53,7 +53,7 @@ private:
 };
 
 //==============================================================================
-// Minimal editor (520x464 at 100%): a lyrics text box with an "Update" button,
+// Minimal editor (520x490 at 100%): a lyrics text box with an "Update" button,
 // the Voice selector, the four generic sliders whose labels follow the
 // selected voice, and an ADSR-style envelope section (Attack / Decay /
 // Sustain / Release, a plug-in-side gain stage). The CHIMERA copyright line
@@ -69,7 +69,14 @@ private:
 // always shows the applied lyrics segmented, one line, with the singing
 // syllable highlighted.
 //
-// The whole UI lives in `content`, a child component of fixed 520x464 that is
+// The "Position Map" row under the lyrics box controls the processor's
+// position -> syllable map: while the host plays, note-on positions are
+// recorded with the syllables they sang, so playback from anywhere sings the
+// syllable belonging to that position. "Freeze" stops the recording (the map
+// is only read); "Clear" empties it. The map and the freeze state are saved
+// with the project.
+//
+// The whole UI lives in `content`, a child component of fixed 520x490 that is
 // drawn through a scale transform; the editor itself is sized 520*f x 464*f,
 // and the AU wrapper grows the host window to match (its EditorCompHolder
 // follows the editor's bounds). The scale selector offers 100/125/150% and
@@ -88,7 +95,7 @@ public:
 
 private:
     static constexpr int kBaseWidth = 520;
-    static constexpr int kBaseHeight = 464;
+    static constexpr int kBaseHeight = 490;
 
     void timerCallback() override;
     void textEditorTextChanged (juce::TextEditor&) override;
@@ -127,6 +134,9 @@ private:
     juce::Label statusLabel;
     juce::ComboBox scaleBox;
     juce::TextButton syllableToggle;
+    juce::Label mapCaption;
+    juce::TextButton freezeToggle;
+    juce::TextButton mapClearButton;
     juce::Label segmentsCaption;
     SegmentsStrip segmentsStrip;
 

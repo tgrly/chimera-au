@@ -5,8 +5,9 @@
 // Ownership: a handle comes from chimera_new() and is freed by chimera_free(). Nothing else
 // crosses the boundary but numbers and one UTF-8 string (the lyrics, copied on entry).
 //
-// Threading: chimera_render, chimera_note_on/off, chimera_set_mode, chimera_set_param and
-// chimera_reset_lyrics all belong on the host's audio thread. chimera_set_lyrics (conversion
+// Threading: chimera_render, chimera_note_on/off, chimera_set_mode, chimera_set_param,
+// chimera_reset_lyrics, chimera_set_cursor and chimera_cursor all belong on the host's
+// audio thread. chimera_set_lyrics (conversion
 // runs on the caller's thread; the swap lands at the next chimera_render) and the readers
 // chimera_syllable_count / chimera_syllable_range / chimera_current_syllable are safe to
 // call from the UI thread.
@@ -70,6 +71,14 @@ int64_t chimera_current_syllable(ChimeraHandle* h);
 
 // Back to the first syllable; nothing is current until the next note-on.
 void chimera_reset_lyrics(ChimeraHandle* h);
+
+// Choose the syllable the next note-on sings (the index wraps around the lyrics,
+// exactly as the cursor's own advance does). Audio thread, like chimera_note_on.
+void chimera_set_cursor(ChimeraHandle* h, size_t index);
+
+// The syllable the next note-on will sing, or -1 when the lyrics are empty.
+// Audio thread, like chimera_note_on.
+int64_t chimera_cursor(ChimeraHandle* h);
 
 #ifdef __cplusplus
 }

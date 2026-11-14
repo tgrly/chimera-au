@@ -12,7 +12,7 @@ printf '%s\n' 'twinkle twinkle little star, how I wonder what you are' > "$DEST/
 fi
 
 cat > "$DEST/README.txt" 2>/dev/null << 'README_EOF'
-ChimeraAU 1.4.1 — 使い方
+ChimeraAU 1.5.0 — 使い方
 ================================
 
 CHIMERA（物理モデリングのボーカルシンセ）を Logic Pro で使えるようにした
@@ -32,6 +32,11 @@ Audio Unit プラグインです。MIDIノートを弾くと、歌詞の音節�
 ボタンで、歌詞欄の表示も音節区切りに切り替えられます。
 - 歌詞はLogicプロジェクトと一緒に保存されます。また、起動時に
 ~/Music/ChimeraAU/lyrics.txt があれば初期の歌詞として読み込みます。
+- 「Position Map」：曲を再生すると、ノートの位置ごとに歌った
+音節が自動で記録され、次からは途中から再生してもその位置の
+音節を歌うようになります。「Freeze」ボタンで記録を固定でき、
+「Clear」ボタンで対応表を消去できます。対応表はプロジェクト
+と一緒に保存され、歌詞を「Update」すると消去されます。
 3. パラメータ（Humanのとき）
 - Body：男声→女声→子供のモーフ。音の高さは弾いたノートで決まり、
 Bodyは声の質を変えます。端まで動かすと変化が分かりやすいです。

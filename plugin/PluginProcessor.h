@@ -22,6 +22,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <vector>
 
@@ -88,10 +89,32 @@ public:
     /** Editor window scale (1.0 / 1.25 / 1.5), chosen in the editor; saved with the project. */
     std::atomic<float> uiScale { 1.0f };
 
+    // ---- position -> syllable map (Human mode) ----
+    // While the host plays, each note-on's timeline position (in PPQ ticks)
+    // is recorded with the syllable it sang; a later note-on at a recorded
+    // position sings that syllable again, wherever playback started. Frozen,
+    // the map is only read. Both the map and the frozen flag are saved with
+    // the project; applying new lyrics clears the map.
+    bool positionMapFrozen() const { return posMapFrozen.load(); }
+    void setPositionMapFrozen (bool frozen) { posMapFrozen = frozen; }
+    int positionMapSize();
+    void clearPositionMap();
+
 private:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     static juce::String loadInitialLyrics();
     void renderSegment (juce::AudioBuffer<float>& buffer, ChimeraHandle* handle, int start, int count);
+    /** Consult (and, unless frozen, extend) the position map for a note-on at
+        PPQ tick `tick`; `occurrence` counts note-ons at that same tick within
+        the block (chords sing consecutive syllables). Sets the FFI cursor when
+        the position is recorded. Audio thread only. */
+    void applyPositionMap (ChimeraHandle* handle, juce::int64 tick, int occurrence);
+
+    // The map itself: audio thread extends/reads it, the message thread reads
+    // it for state saving and clears it — always under posMapMutex.
+    std::map<juce::int64, int> posMap;
+    mutable std::mutex posMapMutex;
+    std::atomic<bool> posMapFrozen { false };
 
     // ---- ADSR-style output envelope (audio thread only) ----
     // A per-note gain stage over the engine's rendered output: attack on note

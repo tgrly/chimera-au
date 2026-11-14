@@ -12,7 +12,8 @@
 //! (the lyrics, copied on entry).
 //!
 //! Threading: the host's audio thread owns the handle — `chimera_render`, `chimera_note_on`,
-//! `chimera_note_off`, `chimera_set_mode`, `chimera_set_param` and `chimera_reset_lyrics` must
+//! `chimera_note_off`, `chimera_set_mode`, `chimera_set_param`, `chimera_reset_lyrics`,
+//! `chimera_set_cursor` and `chimera_cursor` must
 //! all be called from that one thread. Two calls are safe from any other thread, because they
 //! only touch the mutex/atomic-guarded slots: `chimera_set_lyrics` (the syllable conversion
 //! runs on the caller's thread; the new lyrics take effect at the next `chimera_render`) and
@@ -627,6 +628,42 @@ pub unsafe extern "C" fn chimera_reset_lyrics(h: *mut ChimeraHandle) {
     h.set_current(-1);
 }
 
+/// Choose the syllable the next note-on sings (audio thread, like
+/// [`chimera_note_on`]). The index wraps around the lyrics, exactly as the
+/// cursor's own advance does, so any value is safe. This is what lets a host
+/// map timeline positions to syllables: the plug-in sets the cursor from its
+/// position table before each note-on instead of relying on play order.
+///
+/// # Safety
+/// `h` must be a live handle. Null: no-op.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn chimera_set_cursor(h: *mut ChimeraHandle, index: usize) {
+    if h.is_null() {
+        return;
+    }
+    let h = unsafe { &mut *h };
+    h.cursor = index;
+}
+
+/// The syllable the next note-on will sing (audio thread) — the cursor,
+/// wrapped — or -1 when the lyrics are empty (every note-on then sings a
+/// plain "ah" and no syllable is current). A host recording which syllable a
+/// note-on used reads this just before the note-on.
+///
+/// # Safety
+/// `h` must be a live handle. Null: -1.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn chimera_cursor(h: *mut ChimeraHandle) -> i64 {
+    if h.is_null() {
+        return -1;
+    }
+    let h = unsafe { &*h };
+    if h.syllables.is_empty() {
+        return -1;
+    }
+    (h.cursor % h.syllables.len()) as i64
+}
+
 // ------------------------------------------------------------------ lyric ranges
 
 /// Byte ranges of the syllables in their source text, found in order: each syllable's text is
@@ -769,6 +806,33 @@ mod tests {
             let mut buf = vec![0.0f32; 512];
             chimera_render(h, buf.as_mut_ptr(), buf.len());
             assert_eq!(chimera_syllable_count(h), 2);
+            chimera_free(h);
+        }
+    }
+
+    /// Position mapping support (1.5.0): the plug-in can choose the syllable a
+    /// note-on sings, and can read back which syllable the next note-on is
+    /// about to use. "twinkle twinkle little star" syllabifies to 7.
+    #[test]
+    fn set_cursor_picks_the_syllable() {
+        let h = chimera_new(48_000.0);
+        assert!(!h.is_null());
+        let text = std::ffi::CString::new("twinkle twinkle little star").unwrap();
+        unsafe {
+            chimera_set_lyrics(h, text.as_ptr());
+            let mut buf = vec![0.0f32; 512];
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            assert_eq!(chimera_syllable_count(h), 7);
+            assert_eq!(chimera_cursor(h), 0);
+            chimera_set_cursor(h, 5);
+            assert_eq!(chimera_cursor(h), 5);
+            chimera_note_on(h, 60, 1.0);
+            assert_eq!(chimera_current_syllable(h), 5);
+            assert_eq!(chimera_cursor(h), 6); // advanced past the sung syllable
+            chimera_note_off(h, 60);
+            // an out-of-range cursor wraps, like the cursor's own advance
+            chimera_set_cursor(h, 9);
+            assert_eq!(chimera_cursor(h), 2);
             chimera_free(h);
         }
     }

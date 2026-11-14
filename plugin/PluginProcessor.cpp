@@ -267,6 +267,32 @@ void ChimeraAudioProcessor::applyEnvelope (juce::AudioBuffer<float>& buffer, int
     }
 }
 
+void ChimeraAudioProcessor::applyPositionMap (ChimeraHandle* handle, juce::int64 tick, int occurrence)
+{
+    // The syllable readers are UI-safe by FFI design (they read the published
+    // snapshot under a mutex), so they are fine on the audio thread too.
+    const int count = (int) chimera_syllable_count (handle);
+    if (count <= 0)
+        return; // empty lyrics: every note-on sings "ah", nothing to map
+
+    std::lock_guard<std::mutex> lock (posMapMutex);
+    const auto it = posMap.find (tick);
+    if (it != posMap.end())
+    {
+        // Sing the recorded syllable; notes sharing this tick continue from it.
+        chimera_set_cursor (handle, (size_t) ((it->second + occurrence) % count));
+        return;
+    }
+    if (occurrence == 0 && ! posMapFrozen.load())
+    {
+        // First note-on at this position: record the syllable the sequential
+        // cursor is about to sing, so later playbacks land on it again.
+        const int next = (int) chimera_cursor (handle);
+        if (next >= 0)
+            posMap[tick] = next;
+    }
+}
+
 void ChimeraAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -299,9 +325,36 @@ void ChimeraAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     }
 
+    // Timeline anchor for the position -> syllable map (Human mode only).
+    // Positions count only while the host is playing: with the transport
+    // stopped (notes auditioned by hand) or without playhead information,
+    // notes keep the engine's plain sequential behaviour.
+    bool positionValid = false;
+    double blockPpq = 0.0, samplesToPpq = 0.0;
+    if (mode == 0 && getSampleRate() > 0.0)
+    {
+        if (auto* playHead = getPlayHead())
+        {
+            if (auto position = playHead->getPosition())
+            {
+                const auto ppq = position->getPpqPosition();
+                const auto bpm = position->getBpm();
+                if (position->getIsPlaying() && ppq.hasValue() && bpm.hasValue() && *bpm > 0.0)
+                {
+                    positionValid = true;
+                    blockPpq = *ppq;
+                    samplesToPpq = *bpm / (60.0 * getSampleRate());
+                }
+            }
+        }
+    }
+
     // Split the block at MIDI event positions; the engine applies commands
     // between renders, so events take effect at their sample offset.
     int pos = 0;
+    juce::int64 lastTick = 0;
+    int sameTickCount = 0; // occurrence index of the current tick in this block
+    bool haveTick = false;
     for (const auto metadata : midi)
     {
         const int eventPos = metadata.samplePosition;
@@ -314,6 +367,22 @@ void ChimeraAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         const auto msg = metadata.getMessage();
         if (msg.isNoteOn())
         {
+            if (positionValid)
+            {
+                // 960 ticks per quarter note: the host's own MIDI resolution,
+                // fine enough that the same note lands on the same tick every
+                // pass, coarse enough to absorb block-boundary rounding.
+                const auto tick = (juce::int64) std::llround ((blockPpq + eventPos * samplesToPpq) * 960.0);
+                if (haveTick && tick == lastTick)
+                    ++sameTickCount;
+                else
+                {
+                    lastTick = tick;
+                    sameTickCount = 0;
+                    haveTick = true;
+                }
+                applyPositionMap (handle, tick, sameTickCount);
+            }
             chimera_note_on (handle, (juce::uint8) msg.getNoteNumber(), msg.getFloatVelocity());
             envNoteOn();
         }
@@ -340,6 +409,19 @@ void ChimeraAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
         xml->setAttribute ("lyrics", getLyrics());
         xml->setAttribute ("uiScale", (double) uiScale.load());
+        xml->setAttribute ("mapFrozen", posMapFrozen.load() ? 1 : 0);
+        {
+            std::lock_guard<std::mutex> mapLock (posMapMutex);
+            juce::String mapText;
+            for (const auto& entry : posMap)
+            {
+                if (mapText.isNotEmpty())
+                    mapText += ";";
+                mapText += juce::String (entry.first) + ":" + juce::String (entry.second);
+            }
+            if (mapText.isNotEmpty())
+                xml->setAttribute ("posMap", mapText);
+        }
         copyXmlToBinary (*xml, destData);
     }
 }
@@ -356,6 +438,21 @@ void ChimeraAudioProcessor::setStateInformation (const void* data, int sizeInByt
         {
             const double v = xml->getDoubleAttribute ("uiScale", 1.0);
             uiScale = v >= 1.4 ? 1.5f : (v >= 1.1 ? 1.25f : 1.0f);
+        }
+        // The lyrics above were applied first (applyLyrics clears the map),
+        // so the restored map and frozen flag land on the cleared table.
+        posMapFrozen = xml->getIntAttribute ("mapFrozen", 0) != 0;
+        if (xml->hasAttribute ("posMap"))
+        {
+            std::map<juce::int64, int> restored;
+            for (const auto& pair : juce::StringArray::fromTokens (xml->getStringAttribute ("posMap"), ";", ""))
+            {
+                const int colon = pair.indexOfChar (':');
+                if (colon > 0)
+                    restored[pair.substring (0, colon).getLargeIntValue()] = pair.substring (colon + 1).getIntValue();
+            }
+            std::lock_guard<std::mutex> mapLock (posMapMutex);
+            posMap = std::move (restored);
         }
     }
 }
@@ -376,6 +473,22 @@ void ChimeraAudioProcessor::applyLyrics (const juce::String& text)
     }
     if (uiHandle != nullptr)
         chimera_set_lyrics (uiHandle, text.toRawUTF8());
+
+    // New lyrics make every recorded position -> syllable pairing stale.
+    std::lock_guard<std::mutex> mapLock (posMapMutex);
+    posMap.clear();
+}
+
+int ChimeraAudioProcessor::positionMapSize()
+{
+    std::lock_guard<std::mutex> lock (posMapMutex);
+    return (int) posMap.size();
+}
+
+void ChimeraAudioProcessor::clearPositionMap()
+{
+    std::lock_guard<std::mutex> lock (posMapMutex);
+    posMap.clear();
 }
 
 int ChimeraAudioProcessor::syllableCount() const

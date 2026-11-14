@@ -107,6 +107,24 @@ ChimeraAudioProcessorEditor::ChimeraAudioProcessorEditor (ChimeraAudioProcessor&
     };
     content.addAndMakeVisible (syllableToggle);
 
+    // Position map controls (their own row under the lyrics box). Freeze is
+    // a toggle mirroring the processor's flag (the timer re-syncs it, e.g.
+    // after a project load); Clear empties the map so the next play-through
+    // records a fresh one.
+    mapCaption.setText ("Position Map", juce::dontSendNotification);
+    mapCaption.setFont (juce::Font (juce::FontOptions (12.0f)));
+    content.addAndMakeVisible (mapCaption);
+
+    freezeToggle.setButtonText ("Freeze");
+    freezeToggle.setClickingTogglesState (true);
+    freezeToggle.setToggleState (processor.positionMapFrozen(), juce::dontSendNotification);
+    freezeToggle.onClick = [this] { processor.setPositionMapFrozen (freezeToggle.getToggleState()); };
+    content.addAndMakeVisible (freezeToggle);
+
+    mapClearButton.setButtonText ("Clear");
+    mapClearButton.onClick = [this] { processor.clearPositionMap(); };
+    content.addAndMakeVisible (mapClearButton);
+
     segmentsCaption.setText ("Segments", juce::dontSendNotification);
     segmentsCaption.setFont (juce::Font (juce::FontOptions (12.0f)));
     content.addAndMakeVisible (segmentsCaption);
@@ -214,26 +232,29 @@ void ChimeraAudioProcessorEditor::layoutControls()
     syllableToggle.setBounds (318, 4, 92, 20);
     scaleBox.setBounds (424, 4, 84, 20);
     lyricsEditor.setBounds (12, 24, 496, 76);
-    segmentsCaption.setBounds (12, 104, 120, 14);
-    segmentsStrip.setBounds (12, 120, 496, 30);
-    statusLabel.setBounds (12, 158, 372, 22);
-    updateButton.setBounds (392, 157, 116, 24);
+    mapCaption.setBounds (12, 107, 104, 14);
+    freezeToggle.setBounds (122, 103, 84, 22);
+    mapClearButton.setBounds (214, 103, 84, 22);
+    segmentsCaption.setBounds (12, 133, 120, 14);
+    segmentsStrip.setBounds (12, 149, 496, 30);
+    statusLabel.setBounds (12, 187, 372, 22);
+    updateButton.setBounds (392, 186, 116, 24);
 
-    voiceLabel.setBounds (12, 190, 60, 24);
-    voiceBox.setBounds (76, 190, 220, 24);
+    voiceLabel.setBounds (12, 219, 60, 24);
+    voiceBox.setBounds (76, 219, 220, 24);
 
-    const int rowY[4] = { 222, 254, 286, 318 };
+    const int rowY[4] = { 251, 283, 315, 347 };
     for (int i = 0; i < 4; ++i)
     {
         paramLabels[i].setBounds (12, rowY[i], 150, 24);
         paramSliders[i].setBounds (166, rowY[i], 342, 24);
     }
 
-    envCaption.setBounds (12, 350, 200, 16);
+    envCaption.setBounds (12, 379, 200, 16);
 
     // 2x2 grid of label + compact slider under the voice sliders.
     const int cellX[2] = { 12, 266 };
-    const int cellY[2] = { 372, 404 };
+    const int cellY[2] = { 401, 433 };
     for (int i = 0; i < 4; ++i)
     {
         const int x = cellX[i % 2];
@@ -242,7 +263,7 @@ void ChimeraAudioProcessorEditor::layoutControls()
         envSliders[i].setBounds (x + 60, y, 182, 24);
     }
 
-    copyrightLabel.setBounds (158, 436, 350, 14);
+    copyrightLabel.setBounds (158, 465, 350, 14);
 }
 
 //==============================================================================
@@ -293,6 +314,13 @@ void ChimeraAudioProcessorEditor::refreshStatus (int syllableCount, int current)
     juce::String status = juce::String (syllableCount) + (syllableCount == 1 ? " syllable" : " syllables");
     if (current >= 0 && syllableCount > 0)
         status += "  Playing: " + juce::String (current + 1) + " / " + juce::String (syllableCount);
+    const int mapSize = processor.positionMapSize();
+    if (mapSize > 0)
+    {
+        status += "  Map: " + juce::String (mapSize);
+        if (processor.positionMapFrozen())
+            status += " frozen";
+    }
     if (processor.followPaused.load())
         status += " (follow paused)";
     statusLabel.setText (status, juce::dontSendNotification);
@@ -359,6 +387,11 @@ void ChimeraAudioProcessorEditor::timerCallback()
     const int count = processor.syllableCount();
     const int current = processor.currentSyllable();
     refreshStatus (count, current);
+
+    // Keep the Freeze toggle in step with the processor (a project load can
+    // change the flag behind the editor's back).
+    if (freezeToggle.getToggleState() != processor.positionMapFrozen())
+        freezeToggle.setToggleState (processor.positionMapFrozen(), juce::dontSendNotification);
 
     if (segRebuildPending && editorMatchesCanonical())
         rebuildSegmentation();
