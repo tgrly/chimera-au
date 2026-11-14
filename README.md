@@ -73,3 +73,4 @@ Releases に .pkg がある場合は、それを開くだけで入ります（�
 - CHIMERA — Jameson Hodge — https://github.com/jamesondh/chimera-vocal-synth
 - CMU Pronouncing Dictionary — Carnegie Mellon University
 - JUCE Framework — https://github.com/juce-framework/JUCE
+- 開発協力 — Muse（Meta の AI アシスタント）
