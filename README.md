@@ -12,6 +12,12 @@ MIDI ノートを弾くと、歌詞の音節を1つずつ歌います。サン�
 
 *This is a personal project. Issues and pull requests are not accepted.*
 
+## 免責事項
+
+このソフトウェアは現状のまま提供されるもので、動作や結果について一切保証しません。利用によって生じたいかなる損害についても、作者は責任を負いません。ライセンス上の無保証条項は LICENSE（AGPLv3）および LICENSES フォルダ内の各ライセンスを参照してください。
+
+*This software is provided "as is", without warranty of any kind. The author is not liable for any damages arising from its use. See the LICENSE files for the full warranty disclaimer.*
+
 ## 特徴
 
 - 歌詞エディタ：テキスト欄に歌詞を書いて「Update」で適用。歌詞は Logic プロジェクトと一緒に保存されます
