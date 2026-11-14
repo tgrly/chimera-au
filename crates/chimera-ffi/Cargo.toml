@@ -1,0 +1,14 @@
+[package]
+name = "chimera-ffi"
+description = "C-ABI bindings of the CHIMERA engine for the AU plug-in host (JUCE)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+chimera = { path = "../chimera" }
+flate2 = "1"

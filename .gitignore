@@ -1,0 +1,4 @@
+target/
+plugin/build*/
+.DS_Store
+*.component/

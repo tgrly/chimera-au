@@ -1,0 +1,50 @@
+#!/bin/sh
+# ChimeraAU pkg postinstall: per-user extras (sample lyrics + README).
+# Every step is best-effort: a failure here must never fail the install.
+CONSOLE_USER=$(stat -f %Su /dev/console 2>/dev/null)
+[ -z "$CONSOLE_USER"] && exit 0
+USER_HOME=$(eval echo "~$CONSOLE_USER")
+DEST="$USER_HOME/Music/ChimeraAU"
+mkdir -p "$DEST" 2>/dev/null || exit 0
+
+if [! -f "$DEST/lyrics.txt"]; then
+printf '%s\n' 'twinkle twinkle little star, how I wonder what you are' > "$DEST/lyrics.txt" 2>/dev/null
+fi
+
+cat > "$DEST/README.txt" 2>/dev/null << 'README_EOF'
+ChimeraAU 1.4.1 — 使い方
+================================
+
+CHIMERA（物理モデリングのボーカルシンセ）を Logic Pro で使えるようにした
+Audio Unit プラグインです。MIDIノートを弾くと、歌詞の音節を1つずつ歌います。
+
+■ 使い方（Logic Pro）
+1. ソフトウェア音源トラックを作成し、インストゥルメントに
+「ChimeraAU」を選びます。
+2. プラグイン画面の歌詞欄に歌詞を書き、「Update」ボタンを押します。
+- 歌詞は英語テキストかIPAのみ対応です。
+日本語のかな歌詞には対応していません。
+- ノートを弾くたびに次の音節へ進みます。歌っている音節は
+黄色い帯でハイライトされます（歌詞を編集すると追従が止まり、
+「Update」で先頭から再開します）。
+- 歌詞欄の下の「Segments」欄に、適用中の歌詞が音節ごとに
+「 | 」で区切られて表示されます。歌詞欄右上の「Syllables」
+ボタンで、歌詞欄の表示も音節区切りに切り替えられます。
+- 歌詞はLogicプロジェクトと一緒に保存されます。また、起動時に
+~/Music/ChimeraAU/lyrics.txt があれば初期の歌詞として読み込みます。
+3. パラメータ（Humanのとき）
+- Body：男声→女声→子供のモーフ。音の高さは弾いたノートで決まり、
+Bodyは声の質を変えます。端まで動かすと変化が分かりやすいです。
+- Breathiness：息漏れの量 / Tension：声帯の張り / Vibrato：深さ
+4. Voice で生き物に切り替えられます（Songbird / Seal / Alligator /
+Elephant）。4つのスライダーはその生き物専用のパラメータに変わります。
+5. Envelope (ADSR)：音の立ち上がり（Attack）・減衰（Decay）・
+保持音量（Sustain）・余韻（Release）を調整できます。
+初期値では今まで通りの音です。
+
+■ アンインストール
+/Library/Audio/Plug-Ins/Components/ChimeraAU.component を削除してください。
+README_EOF
+
+chown -R "$CONSOLE_USER" "$DEST" 2>/dev/null
+exit 0
