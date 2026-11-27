@@ -77,6 +77,24 @@ fn sung(text: &str) -> String {
 }
 
 #[test]
+fn korean_step_stem_keeps_p_before_consonants_and_l_before_h() {
+    for (text, expected) in [("밟다", "pʰ45ap.t˭a"), ("밟고", "pʰ45ap.k˭o"), ("밟는", "pʰ45am.nɯn"), ("밟히다", "pʰ45al.pʰ90i.da")] {
+        assert_eq!(sung(text), expected, "{text}");
+    }
+}
+
+#[test]
+fn korean_stem_exceptions_preserve_liaison_and_unrelated_clusters() {
+    for (text, expected) in [("읽다", "ik.t˭a"), ("읽어", "il.gʌ"), ("닭고기", "tʰ45ak.k˭o.gi"), ("밟아", "pʰ45al.ba"), ("넓어", "nʌl.bʌ"), ("여덟", "jʌ.dʌl")] {
+        assert_eq!(sung(text), expected, "{text}");
+    }
+    let syllables = lyrics_to_syllables("읽고 밟히다", &word);
+    assert_eq!(syllables.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["읽", "고", "밟", "히", "다"]);
+    assert_eq!(syllables.iter().filter(|s| s.word_end).count(), 2);
+    assert!(syllables.iter().all(|s| s.nucleus.dur.is_none()));
+}
+
+#[test]
 fn hangul_sings_one_syllable_per_block_with_korean_sound_rules() {
     assert_eq!(sung("빵야"), "p˭aŋ.ja"); // ㅇ coda stays; tense ㅃ is voiceless and unaspirated
     assert_eq!(sung("먹어"), "mʌ.gʌ"); // a coda moves onto a silent ㅇ, voiced between vowels
@@ -98,6 +116,21 @@ fn hangul_sings_one_syllable_per_block_with_korean_sound_rules() {
     // ㄷ ㅌ before 이 palatalise
     assert_eq!(sung("같이"), "kʰ45a.tɕʰ90i"); // [가치]
     assert_eq!(sung("굳이"), "kʰ45u.dʑi"); // [구지]
+}
+
+#[test]
+fn hangul_typed_as_jamo_sings_like_its_blocks() {
+    // decomposed text (NFD: each block as its letters, conjoining jamo) used to be skipped whole,
+    // so "한국 노래" sang nothing (#132)
+    let nfd = "\u{1112}\u{1161}\u{11AB}\u{1100}\u{116E}\u{11A8} \u{1102}\u{1169}\u{1105}\u{1162}";
+    assert_eq!(sung(nfd), sung("한국 노래"));
+    let texts: Vec<String> = lyrics_to_syllables(nfd, &word).into_iter().map(|s| s.text).collect();
+    assert_eq!(texts, ["한", "국", "노", "래"]);
+    // a block with its final typed as a letter, and the sound rules across jamo blocks
+    assert_eq!(sung("머\u{11A8}어"), sung("먹어"));
+    // a block with a letter modern Korean dropped (here ㆍ) has no block and isn't read; the
+    // blocks around it still are
+    assert_eq!(sung("사\u{1105}\u{119E}\u{11B7} 노래"), sung("사 노래"));
 }
 
 #[test]
@@ -150,4 +183,31 @@ fn hand_written_syllables_may_leave_out_word_and_phrase_ends() {
     let s: chimera::phonetics::Syllable = serde_json::from_str(r#"{"text": "풀", "onset": [{"ipa": "p", "aspirated": true, "vot": 0.09}], "nucleus": {"ipa": "u"}, "coda": [{"ipa": "l"}]}"#).unwrap();
     assert!(!s.word_end && !s.phrase_end);
     assert_eq!(s.onset[0].vot, Some(0.09));
+}
+
+/// A front end that shares English's letters but reads only words in capitals (as pinyin reads
+/// only words with tones).
+struct Shouting;
+impl chimera::phonetics::syllables::FrontEnd for Shouting {
+    fn starts(&self, c: char) -> bool {
+        c.is_ascii_alphabetic()
+    }
+    fn claims(&self, word: &str) -> bool {
+        word.chars().all(|c| c.is_ascii_uppercase())
+    }
+    fn word(&self, word: &str) -> Vec<chimera::phonetics::Syllable> {
+        vec![chimera::phonetics::Syllable { text: format!("!{word}"), nucleus: Segment::new("a"), ..Default::default() }]
+    }
+}
+
+#[test]
+fn a_declined_word_goes_to_the_next_front_end_and_nothing_is_lost() {
+    use chimera::phonetics::syllables::{English, read_lyrics};
+    let g2p = chimera::phonetics::english::EnglishG2P::new();
+    let texts: Vec<String> = read_lyrics("HEY there LOUD", &[&Shouting, &English(&g2p)]).into_iter().map(|s| s.text).collect();
+    assert_eq!(texts, ["!HEY", "there", "!LOUD"]);
+    // the front end that declined a word can't claim a piece of it: "MIXed" is English's, not a
+    // shouted "MIX" and "ed"
+    let texts: Vec<String> = read_lyrics("MIXed", &[&Shouting, &English(&g2p)]).into_iter().map(|s| s.text).collect();
+    assert!(texts.iter().all(|t| !t.starts_with('!')), "{texts:?}");
 }

@@ -36,7 +36,8 @@ use chimera::phonetics::planner::EXHALE_LABEL;
 #[cfg(test)]
 use chimera::phonetics::planner::is_vowel;
 use chimera::phonetics::sing::{LegatoFrom, MelismaOptions, NoteOnOptions, plan_melisma, plan_note_off, plan_note_on};
-use chimera::phonetics::syllables::lyrics_to_syllables;
+use chimera::phonetics::mandarin::MandarinLexicon;
+use chimera::phonetics::syllables::lyrics_to_syllables_with;
 use chimera::phonetics::{Segment, Syllable};
 use chimera::voice::human_voice::SourcePatch;
 
@@ -63,6 +64,23 @@ const CREATURE_IDS: [&str; 4] = ["songbird", "seal", "alligator", "elephant"];
 /// plug-in's first lyrics bug — `chimera_new` built `EnglishG2P::new()` and never loaded it.
 const CMUDICT_GZ: &[u8] = include_bytes!("../../../public/data/cmudict.txt.gz");
 
+/// The Mandarin (Han character) lexicon, embedded the same way. Upstream's
+/// `lyrics_to_syllables` routes Han characters to the Mandarin front end with an
+/// empty lexicon, which skips them silently; loading the real lexicon (the file
+/// the browser fetches) makes Han lyrics sing, one syllable per character group.
+const MANDARIN_GZ: &[u8] = include_bytes!("../../../public/data/mandarin.txt.gz");
+
+/// A Mandarin lexicon with its data loaded (empty if the data somehow fails,
+/// which degrades Han lyrics to upstream's skip behaviour, nothing worse).
+fn make_mandarin() -> MandarinLexicon {
+    let mut zh = MandarinLexicon::new();
+    let mut text = String::new();
+    if flate2::read::GzDecoder::new(MANDARIN_GZ).read_to_string(&mut text).is_ok() {
+        zh.load(&text);
+    }
+    zh
+}
+
 /// A G2P with the dictionary loaded (plain letter-to-sound if the data somehow fails).
 fn make_g2p() -> EnglishG2P {
     let mut g2p = EnglishG2P::new();
@@ -76,8 +94,13 @@ fn make_g2p() -> EnglishG2P {
 /// Lyrics text → syllables, the way the plug-in reads them. Numbers are spelled out first
 /// ("4" → "four"): the syllable tokenizer only claims letters, so a bare number would
 /// otherwise vanish from the lyrics without a sound.
+#[cfg(test)]
 fn convert_lyrics(g2p: &EnglishG2P, text: &str) -> Vec<Syllable> {
-    lyrics_to_syllables(&expand_numbers(text), g2p)
+    convert_lyrics_zh(g2p, &MandarinLexicon::new(), text)
+}
+
+fn convert_lyrics_zh(g2p: &EnglishG2P, zh: &MandarinLexicon, text: &str) -> Vec<Syllable> {
+    lyrics_to_syllables_with(&expand_numbers(text), g2p, zh)
 }
 
 /// Lyrics converted and ranged on the caller's thread, waiting for the next render.
@@ -107,6 +130,7 @@ struct Sounding {
 pub struct ChimeraHandle {
     engine: Engine,
     g2p: EnglishG2P,
+    zh: MandarinLexicon,
     ipc: Mutex<Ipc>,
     // ---- audio-thread state (the Sing controller, ported from src/ui/singing.ts)
     syllables: Vec<Syllable>,
@@ -144,6 +168,7 @@ impl ChimeraHandle {
             melisma: None,
             word_end: true,
             phrase_end: false,
+            ..Default::default()
         }
     }
 
@@ -351,6 +376,7 @@ pub extern "C" fn chimera_new(sample_rate: f64) -> *mut ChimeraHandle {
     let mut h = Box::new(ChimeraHandle {
         engine: Engine::new(sample_rate),
         g2p: make_g2p(),
+        zh: make_mandarin(),
         ipc: Mutex::new(Ipc::default()),
         syllables: Vec::new(),
         cursor: 0,
@@ -559,7 +585,7 @@ pub unsafe extern "C" fn chimera_set_lyrics(h: *mut ChimeraHandle, text_utf8: *c
     }
     let h = unsafe { &mut *h };
     let text = unsafe { CStr::from_ptr(text_utf8) }.to_string_lossy().into_owned();
-    let mut syllables = convert_lyrics(&h.g2p, &text);
+    let mut syllables = convert_lyrics_zh(&h.g2p, &h.zh, &text);
     syllables.truncate(MAX_SYLLABLES);
     let ranges = compute_ranges(&text, &syllables);
     let mut ipc = h.ipc.lock().unwrap_or_else(|e| e.into_inner());
@@ -794,6 +820,26 @@ mod tests {
         assert_eq!(convert_lyrics(&g2p, "sing 4 me").len(), 3);
     }
 
+    /// Upstream 720b241 routes lyrics by script: Japanese kana sing one mora per
+    /// syllable with no lexicon at all.
+    #[test]
+    fn japanese_kana_are_sung() {
+        let g2p = make_g2p();
+        let syls = convert_lyrics(&g2p, "さくら");
+        assert_eq!(syls.len(), 3);
+    }
+
+    /// Han characters need the loaded Mandarin lexicon: with an empty one they are
+    /// skipped (upstream's `lyrics_to_syllables` behaviour), with
+    /// [`make_mandarin`]'s they sing.
+    #[test]
+    fn han_lyrics_need_the_mandarin_lexicon() {
+        let g2p = make_g2p();
+        assert_eq!(convert_lyrics(&g2p, "送别").len(), 0);
+        let zh = make_mandarin();
+        assert_eq!(convert_lyrics_zh(&g2p, &zh, "送别").len(), 2);
+    }
+
     /// The whole C-ABI path the editor uses: lyrics in, syllables applied at the next
     /// render. "the" alone used to convert to zero syllables (and sing a bare "ah").
     #[test]
@@ -853,6 +899,7 @@ mod tests {
             melisma: None,
             word_end: true,
             phrase_end: false,
+            ..Default::default()
         };
         let body = BodyMix::new(0.0, 0.0);
         let opts = NoteOnOptions { body, vibrato: 35.0, tag: 2.0, legato_from: None };

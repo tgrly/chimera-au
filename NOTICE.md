@@ -19,9 +19,9 @@ ChimeraAU は複数のオープンソースソフトウェアを組み合わせ�
 - ライセンス： **MIT License, Copyright (c) 2026 Jameson Hodge**
 - 全文： `LICENSES/LICENSE-CHIMERA-MIT.txt`
 - 出典： https://github.com/jamesondh/chimera-vocal-synth
-- 本家 commit `1d3ea49` を基に、以下の変更を加えたコピーです。
-  - 本家の性能修正 commit `e780f7d`（非正規化数対策）を cherry-pick
+- 本家 commit `720b241`（2026-11-27 時点の main）を基に、以下の変更を加えたコピーです。
   - FFI から使うため `expand_numbers` を `pub` に変更
+  - （旧版で cherry-pick していた性能修正 `e780f7d` は本家 main に取り込み済みのため不要になりました）
 
 ## 同梱データ
 
@@ -29,6 +29,11 @@ ChimeraAU は複数のオープンソースソフトウェアを組み合わせ�
 - ライセンス： `LICENSES/CMUDICT-LICENSE.txt`
   （Copyright (C) 1993-2015 Carnegie Mellon University、BSD スタイル）
 - FFI 層が歌詞の読み変換に使い、バイナリに埋め込まれます。
+
+### 中国語ピンイン辞書 — `public/data/mandarin.txt.gz`
+- ライセンス： `LICENSES/MANDARIN-PINYIN-LICENSE.txt`
+  （pinyin-data / phrase-pinyin-data、Copyright (c) 2016 mozillazg、MIT License。本家 CHIMERA の `tools/build-mandarin.ts` が生成したファイル）
+- FFI 層が漢字歌詞の読み変換に使い、バイナリに埋め込まれます。
 
 ## 外部依存（リポジトリには含みません）
 

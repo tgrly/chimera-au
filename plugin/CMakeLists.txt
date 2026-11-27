@@ -1,6 +1,6 @@
 cmake_minimum_required (VERSION 3.22)
 
-project (ChimeraAU VERSION 1.5.0 LANGUAGES C CXX)
+project (ChimeraAU VERSION 1.6.0 LANGUAGES C CXX)
 
 # Default to the M1 build machine's architecture; packaging passes
 # -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" for the universal build.
