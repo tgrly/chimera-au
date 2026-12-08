@@ -37,7 +37,7 @@ use chimera::phonetics::planner::EXHALE_LABEL;
 use chimera::phonetics::planner::is_vowel;
 use chimera::phonetics::sing::{LegatoFrom, MelismaOptions, NoteOnOptions, plan_melisma, plan_note_off, plan_note_on};
 use chimera::phonetics::mandarin::MandarinLexicon;
-use chimera::phonetics::syllables::lyrics_to_syllables_with;
+use chimera::phonetics::syllables::{Lang, lyrics_in};
 use chimera::phonetics::{Segment, Syllable};
 use chimera::voice::human_voice::SourcePatch;
 
@@ -99,8 +99,16 @@ fn convert_lyrics(g2p: &EnglishG2P, text: &str) -> Vec<Syllable> {
     convert_lyrics_zh(g2p, &MandarinLexicon::new(), text)
 }
 
+#[cfg(test)]
 fn convert_lyrics_zh(g2p: &EnglishG2P, zh: &MandarinLexicon, text: &str) -> Vec<Syllable> {
-    lyrics_to_syllables_with(&expand_numbers(text), g2p, zh)
+    convert_lyrics_lang(g2p, zh, Lang::En, text)
+}
+
+/// Convert with an explicit Latin-script language (English / Turkish / Finnish). Script-based
+/// routing (pinyin, Korean, Russian, kana, Mandarin) works the same under every language;
+/// only Latin-script text is read as `lang`.
+fn convert_lyrics_lang(g2p: &EnglishG2P, zh: &MandarinLexicon, lang: Lang, text: &str) -> Vec<Syllable> {
+    lyrics_in(&expand_numbers(text), g2p, zh, lang)
 }
 
 /// Lyrics converted and ranged on the caller's thread, waiting for the next render.
@@ -131,6 +139,8 @@ pub struct ChimeraHandle {
     engine: Engine,
     g2p: EnglishG2P,
     zh: MandarinLexicon,
+    /// Latin-script lyrics language (English by default; Turkish / Finnish selectable)
+    lang: Lang,
     ipc: Mutex<Ipc>,
     // ---- audio-thread state (the Sing controller, ported from src/ui/singing.ts)
     syllables: Vec<Syllable>,
@@ -377,6 +387,7 @@ pub extern "C" fn chimera_new(sample_rate: f64) -> *mut ChimeraHandle {
         engine: Engine::new(sample_rate),
         g2p: make_g2p(),
         zh: make_mandarin(),
+        lang: Lang::En,
         ipc: Mutex::new(Ipc::default()),
         syllables: Vec::new(),
         cursor: 0,
@@ -554,6 +565,9 @@ pub unsafe extern "C" fn chimera_set_param(h: *mut ChimeraHandle, index: u8, val
                 if cents != h.vibrato_cents {
                     h.vibrato_cents = cents;
                     h.apply_source();
+                    // a depth change reaches the note being held, not just the next one
+                    // (upstream #168, engine 30f0e93)
+                    h.engine.set_sung_vibrato(cents);
                 }
             }
         }
@@ -585,11 +599,31 @@ pub unsafe extern "C" fn chimera_set_lyrics(h: *mut ChimeraHandle, text_utf8: *c
     }
     let h = unsafe { &mut *h };
     let text = unsafe { CStr::from_ptr(text_utf8) }.to_string_lossy().into_owned();
-    let mut syllables = convert_lyrics_zh(&h.g2p, &h.zh, &text);
+    let mut syllables = convert_lyrics_lang(&h.g2p, &h.zh, h.lang, &text);
     syllables.truncate(MAX_SYLLABLES);
     let ranges = compute_ranges(&text, &syllables);
     let mut ipc = h.ipc.lock().unwrap_or_else(|e| e.into_inner());
     ipc.pending = Some(PendingLyrics { syllables, ranges });
+}
+
+/// Select the language Latin-script lyrics are read as: 0 English (default), 1 Turkish,
+/// 2 Finnish. Other scripts (kana, Cyrillic, Hangul, Han, toned pinyin) route by script
+/// regardless. Takes effect at the next [`chimera_set_lyrics`] — the plug-in re-applies
+/// the current lyrics after a change.
+///
+/// # Safety
+/// `h` must be a live handle. Null: no-op.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn chimera_set_language(h: *mut ChimeraHandle, code: u8) {
+    if h.is_null() {
+        return;
+    }
+    let h = unsafe { &mut *h };
+    h.lang = match code {
+        1 => Lang::Tr,
+        2 => Lang::Fi,
+        _ => Lang::En,
+    };
 }
 
 /// How many syllables the applied lyrics have (0 before the first swap lands).
@@ -879,6 +913,58 @@ mod tests {
             // an out-of-range cursor wraps, like the cursor's own advance
             chimera_set_cursor(h, 9);
             assert_eq!(chimera_cursor(h), 2);
+            chimera_free(h);
+        }
+    }
+
+    /// The Latin-script language selector: Finnish and Turkish lyrics convert through
+    /// their own front ends when selected (upstream #188 added Finnish; Turkish was
+    /// already in the engine but unreachable from the FFI).
+    #[test]
+    fn language_selector_routes_latin_lyrics() {
+        let h = chimera_new(48_000.0);
+        assert!(!h.is_null());
+        unsafe {
+            let mut buf = vec![0.0f32; 512];
+            // Finnish: "Suomi" is suo-mi, 2 syllables
+            chimera_set_language(h, 2);
+            let fi = std::ffi::CString::new("Suomi").unwrap();
+            chimera_set_lyrics(h, fi.as_ptr());
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            assert_eq!(chimera_syllable_count(h), 2);
+            // Turkish: "güzel" is gü-zel, 2 syllables
+            chimera_set_language(h, 1);
+            let tr = std::ffi::CString::new("güzel").unwrap();
+            chimera_set_lyrics(h, tr.as_ptr());
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            assert_eq!(chimera_syllable_count(h), 2);
+            // script routing still wins under any selection: kana under Turkish
+            let jp = std::ffi::CString::new("さくら").unwrap();
+            chimera_set_lyrics(h, jp.as_ptr());
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            assert_eq!(chimera_syllable_count(h), 3);
+            chimera_free(h);
+        }
+    }
+
+    /// A vibrato-depth change while a note is held goes through the engine's live
+    /// path (upstream #168) instead of only being stored for the next note.
+    #[test]
+    fn vibrato_change_while_held_is_safe() {
+        let h = chimera_new(48_000.0);
+        assert!(!h.is_null());
+        let text = std::ffi::CString::new("la la la").unwrap();
+        unsafe {
+            chimera_set_lyrics(h, text.as_ptr());
+            let mut buf = vec![0.0f32; 512];
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            chimera_note_on(h, 60, 1.0);
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            chimera_set_param(h, 3, 0.9); // vibrato depth up, mid-note
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            chimera_set_param(h, 3, 0.0); // and back off, mid-note
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            chimera_note_off(h, 60);
             chimera_free(h);
         }
     }

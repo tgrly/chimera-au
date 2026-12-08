@@ -140,6 +140,23 @@ ChimeraAudioProcessorEditor::ChimeraAudioProcessorEditor (ChimeraAudioProcessor&
     if (auto* modeParam = processor.apvts.getParameter ("mode"))
         voiceAttachment = std::make_unique<juce::ComboBoxParameterAttachment> (*modeParam, voiceBox);
 
+    // Lyrics language for Latin-script text (kana / Cyrillic / Hangul / Han /
+    // toned pinyin route by script whatever this says). Changing it
+    // re-converts the applied lyrics at once.
+    langCaption.setText ("Lang", juce::dontSendNotification);
+    langCaption.setJustificationType (juce::Justification::centredLeft);
+    content.addAndMakeVisible (langCaption);
+
+    langBox.addItemList (juce::StringArray { "English", "Turkish", "Finnish" }, 1);
+    langBox.setSelectedId (processor.lyricsLang.load() + 1, juce::dontSendNotification);
+    langBox.onChange = [this]
+    {
+        const int id = langBox.getSelectedId();
+        if (id >= 1)
+            processor.setLyricsLanguage (id - 1);
+    };
+    content.addAndMakeVisible (langBox);
+
     for (int i = 0; i < 4; ++i)
     {
         paramLabels[i].setJustificationType (juce::Justification::centredLeft);
@@ -242,6 +259,8 @@ void ChimeraAudioProcessorEditor::layoutControls()
 
     voiceLabel.setBounds (12, 219, 60, 24);
     voiceBox.setBounds (76, 219, 220, 24);
+    langCaption.setBounds (308, 219, 40, 24);
+    langBox.setBounds (352, 219, 156, 24);
 
     const int rowY[4] = { 251, 283, 315, 347 };
     for (int i = 0; i < 4; ++i)
@@ -392,6 +411,10 @@ void ChimeraAudioProcessorEditor::timerCallback()
     // change the flag behind the editor's back).
     if (freezeToggle.getToggleState() != processor.positionMapFrozen())
         freezeToggle.setToggleState (processor.positionMapFrozen(), juce::dontSendNotification);
+
+    // Same for the lyrics language (a project load can change it too).
+    if (langBox.getSelectedId() != processor.lyricsLang.load() + 1)
+        langBox.setSelectedId (processor.lyricsLang.load() + 1, juce::dontSendNotification);
 
     if (segRebuildPending && editorMatchesCanonical())
         rebuildSegmentation();

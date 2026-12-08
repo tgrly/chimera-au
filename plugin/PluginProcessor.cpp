@@ -132,6 +132,7 @@ void ChimeraAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     {
         // UI-safe call; the swap lands at the first render. Mode and params are
         // pushed by the first processBlock (change detection starts cold).
+        chimera_set_language (handle, (juce::uint8) lyricsLang.load());
         const auto text = getLyrics();
         chimera_set_lyrics (handle, text.toRawUTF8());
     }
@@ -408,6 +409,7 @@ void ChimeraAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (auto xml = state.createXml())
     {
         xml->setAttribute ("lyrics", getLyrics());
+        xml->setAttribute ("lyricsLang", lyricsLang.load());
         xml->setAttribute ("uiScale", (double) uiScale.load());
         xml->setAttribute ("mapFrozen", posMapFrozen.load() ? 1 : 0);
         {
@@ -432,6 +434,17 @@ void ChimeraAudioProcessor::setStateInformation (const void* data, int sizeInByt
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
         apvts.replaceState (juce::ValueTree::fromXml (*xml));
+        // The language lands before the lyrics are applied, so the restored
+        // text is converted under it. (A handle recreated later gets the code
+        // again in prepareToPlay.)
+        if (xml->hasAttribute ("lyricsLang"))
+        {
+            const int code = juce::jlimit (0, 2, xml->getIntAttribute ("lyricsLang", 0));
+            lyricsLang = code;
+            std::lock_guard<std::mutex> ffiLock (ffiMutex);
+            if (uiHandle != nullptr)
+                chimera_set_language (uiHandle, (juce::uint8) code);
+        }
         if (xml->hasAttribute ("lyrics"))
             applyLyrics (xml->getStringAttribute ("lyrics"));
         if (xml->hasAttribute ("uiScale"))
@@ -462,6 +475,20 @@ juce::String ChimeraAudioProcessor::getLyrics() const
 {
     std::lock_guard<std::mutex> lock (lyricsMutex);
     return lyrics;
+}
+
+void ChimeraAudioProcessor::setLyricsLanguage (int code)
+{
+    code = juce::jlimit (0, 2, code);
+    lyricsLang = code;
+    {
+        std::lock_guard<std::mutex> ffiLock (ffiMutex);
+        if (uiHandle != nullptr)
+            chimera_set_language (uiHandle, (juce::uint8) code);
+    }
+    // Re-convert the current lyrics under the new language (this also clears
+    // the position map, whose pairings the new syllabification invalidates).
+    applyLyrics (getLyrics());
 }
 
 void ChimeraAudioProcessor::applyLyrics (const juce::String& text)

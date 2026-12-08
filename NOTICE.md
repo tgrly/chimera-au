@@ -19,7 +19,7 @@ ChimeraAU は複数のオープンソースソフトウェアを組み合わせ�
 - ライセンス： **MIT License, Copyright (c) 2026 Jameson Hodge**
 - 全文： `LICENSES/LICENSE-CHIMERA-MIT.txt`
 - 出典： https://github.com/jamesondh/chimera-vocal-synth
-- 本家 commit `720b241`（2026-11-27 時点の main）を基に、以下の変更を加えたコピーです。
+- 本家 commit `30f0e93`（2026-12-06 時点の main）を基に、以下の変更を加えたコピーです。
   - FFI から使うため `expand_numbers` を `pub` に変更
   - （旧版で cherry-pick していた性能修正 `e780f7d` は本家 main に取り込み済みのため不要になりました）
 

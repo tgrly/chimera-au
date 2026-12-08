@@ -55,10 +55,16 @@ void chimera_set_mode(ChimeraHandle* h, uint8_t mode);
 // Creature: the creature's first four non-pitch parameters, each across its own range.
 void chimera_set_param(ChimeraHandle* h, uint8_t index, double value);
 
-// Replace the lyrics (NUL-terminated UTF-8, English text or IPA; at most 10,000 syllables
-// are kept). Conversion happens on this call; the new lyrics — and a reset to the first
+// Replace the lyrics (NUL-terminated UTF-8; at most 10,000 syllables are kept).
+// Conversion happens on this call; the new lyrics — and a reset to the first
 // syllable — take effect at the next chimera_render().
 void chimera_set_lyrics(ChimeraHandle* h, const char* text_utf8);
+
+// Select the language Latin-script lyrics are read as: 0 English (default),
+// 1 Turkish, 2 Finnish. Other scripts (kana, Cyrillic, Hangul, Han, toned
+// pinyin) route by script regardless. Takes effect at the next
+// chimera_set_lyrics(); re-apply the current lyrics after a change.
+void chimera_set_language(ChimeraHandle* h, uint8_t code);
 
 // Syllables in the applied lyrics, and the UTF-8 byte range (start, end) of syllable `i` in
 // its source text — best-effort, for the editor's highlight. chimera_syllable_range returns
