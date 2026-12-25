@@ -89,7 +89,7 @@ public:
     /** Editor window scale (1.0 / 1.25 / 1.5), chosen in the editor; saved with the project. */
     std::atomic<float> uiScale { 1.0f };
 
-    /** Latin-script lyrics language: 0 English, 1 Turkish, 2 Finnish (the FFI's
+    /** Latin-script lyrics language: 0 English, 1 Turkish, 2 Finnish, 3 Spanish (the FFI's
         chimera_set_language codes). Kana / Cyrillic / Hangul / Han / toned
         pinyin lyrics route by script regardless. Saved with the project. */
     std::atomic<int> lyricsLang { 0 };

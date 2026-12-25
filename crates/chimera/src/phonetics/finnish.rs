@@ -26,10 +26,10 @@
 
 use std::borrow::Cow;
 
-use super::english::{Phrase, is_phrase_punct, split_keeping};
+use super::english::{is_phrase_punct, split_keeping};
 use super::mandarin::MandarinLexicon;
 use super::syllables::{FrontEnd, Lang, lyrics_in};
-use super::{Intonation, Segment, Syllable};
+use super::{Intonation, Phrase, Segment, Syllable};
 
 /// Spoken duration multiplier for a doubled Finnish consonant (`kk`, `tt`, `rr`, `ll`, …).
 const GEMINATE: f64 = 2.2;
@@ -648,18 +648,7 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
     let mut phrases = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut flush = |delim: &str, words: &mut Vec<String>| {
-        let mut segs: Vec<Segment> = Vec::new();
-        let mut said: Vec<String> = Vec::new();
-        for w in words.drain(..) {
-            let mut ws = Vec::new();
-            for part in w.split('-').filter(|p| p.chars().any(is_letter)) {
-                ws.append(&mut word(part));
-            }
-            let Some(last) = ws.last_mut() else { continue };
-            last.word_end = Some(true);
-            segs.append(&mut ws);
-            said.push(w.to_lowercase());
-        }
+        let (mut segs, said) = said(&std::mem::take(words));
         if segs.is_empty() {
             return;
         }
@@ -709,16 +698,45 @@ pub fn to_phrases(text: &str) -> Vec<Phrase> {
         if !part.is_empty() && part.chars().all(is_phrase_punct) {
             flush(&part, &mut words);
         } else {
-            words.extend(
-                part.split(|c: char| !(is_letter(c) || c == '-' || c == '\''))
-                    .map(|w| w.trim_matches(|c| c == '-' || c == '\''))
-                    .filter(|w| w.chars().any(is_letter))
-                    .map(str::to_string),
-            );
+            words.extend(words_in(&part));
         }
     }
     flush("", &mut words);
     phrases
+}
+
+/// A stretch of text's words (letters, hyphens and apostrophes inside them).
+fn words_in(text: &str) -> Vec<String> {
+    text.split(|c: char| !(is_letter(c) || c == '-' || c == '\''))
+        .map(|w| w.trim_matches(|c| c == '-' || c == '\''))
+        .filter(|w| w.chars().any(is_letter))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Words → their segments, each ending at a word end (a hyphenated word read part by part), and
+/// the words said (lower case).
+fn said(words: &[String]) -> (Vec<Segment>, Vec<String>) {
+    let mut segs: Vec<Segment> = Vec::new();
+    let mut said: Vec<String> = Vec::new();
+    for w in words {
+        let mut ws = Vec::new();
+        for part in w.split('-').filter(|p| p.chars().any(is_letter)) {
+            ws.append(&mut word(part));
+        }
+        let Some(last) = ws.last_mut() else { continue };
+        last.word_end = Some(true);
+        segs.append(&mut ws);
+        said.push(w.to_lowercase());
+    }
+    (segs, said)
+}
+
+/// A stretch of text inside another script's phrase (Latin words in a Mandarin line), read as
+/// `to_phrases` reads Finnish (numbers said as words; the phrase-final vowel cap is the phrase's,
+/// so it isn't applied here): its segments and the words said.
+pub fn speak_words(text: &str) -> (Vec<Segment>, Vec<String>) {
+    said(&words_in(&expand_numbers(&normalize_nfc(text).replace('’', "'"))))
 }
 
 // ---------------------------------------------------------------- numbers

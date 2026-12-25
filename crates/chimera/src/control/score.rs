@@ -290,7 +290,7 @@ pub struct GestureScore {
     gestures: Vec<Gesture>,
     /// end time of the latest gesture (s)
     pub end: f64,
-    /// gestures refused because the score was full
+    /// gestures refused: the score was full, or they were past what one schedule takes
     pub dropped: u64,
 }
 
@@ -321,6 +321,17 @@ impl GestureScore {
         for g in gs {
             self.add(*g);
         }
+    }
+
+    /// Gestures `add` takes before it drops.
+    pub fn room(&self) -> usize {
+        Self::CAPACITY - self.gestures.len()
+    }
+
+    /// Count `n` gestures as dropped without looking at them: a plan's rest, past the room or past
+    /// what one schedule takes.
+    pub fn refuse(&mut self, n: usize) {
+        self.dropped += n as u64;
     }
 
     pub fn clear(&mut self) {

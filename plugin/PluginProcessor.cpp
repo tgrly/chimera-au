@@ -439,7 +439,7 @@ void ChimeraAudioProcessor::setStateInformation (const void* data, int sizeInByt
         // again in prepareToPlay.)
         if (xml->hasAttribute ("lyricsLang"))
         {
-            const int code = juce::jlimit (0, 2, xml->getIntAttribute ("lyricsLang", 0));
+            const int code = juce::jlimit (0, 3, xml->getIntAttribute ("lyricsLang", 0));
             lyricsLang = code;
             std::lock_guard<std::mutex> ffiLock (ffiMutex);
             if (uiHandle != nullptr)
@@ -479,7 +479,7 @@ juce::String ChimeraAudioProcessor::getLyrics() const
 
 void ChimeraAudioProcessor::setLyricsLanguage (int code)
 {
-    code = juce::jlimit (0, 2, code);
+    code = juce::jlimit (0, 3, code);
     lyricsLang = code;
     {
         std::lock_guard<std::mutex> ffiLock (ffiMutex);

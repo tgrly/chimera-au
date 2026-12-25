@@ -104,7 +104,7 @@ fn convert_lyrics_zh(g2p: &EnglishG2P, zh: &MandarinLexicon, text: &str) -> Vec<
     convert_lyrics_lang(g2p, zh, Lang::En, text)
 }
 
-/// Convert with an explicit Latin-script language (English / Turkish / Finnish). Script-based
+/// Convert with an explicit Latin-script language (English / Turkish / Finnish / Spanish). Script-based
 /// routing (pinyin, Korean, Russian, kana, Mandarin) works the same under every language;
 /// only Latin-script text is read as `lang`.
 fn convert_lyrics_lang(g2p: &EnglishG2P, zh: &MandarinLexicon, lang: Lang, text: &str) -> Vec<Syllable> {
@@ -139,7 +139,7 @@ pub struct ChimeraHandle {
     engine: Engine,
     g2p: EnglishG2P,
     zh: MandarinLexicon,
-    /// Latin-script lyrics language (English by default; Turkish / Finnish selectable)
+    /// Latin-script lyrics language (English by default; Turkish / Finnish / Spanish selectable)
     lang: Lang,
     ipc: Mutex<Ipc>,
     // ---- audio-thread state (the Sing controller, ported from src/ui/singing.ts)
@@ -607,9 +607,9 @@ pub unsafe extern "C" fn chimera_set_lyrics(h: *mut ChimeraHandle, text_utf8: *c
 }
 
 /// Select the language Latin-script lyrics are read as: 0 English (default), 1 Turkish,
-/// 2 Finnish. Other scripts (kana, Cyrillic, Hangul, Han, toned pinyin) route by script
-/// regardless. Takes effect at the next [`chimera_set_lyrics`] — the plug-in re-applies
-/// the current lyrics after a change.
+/// 2 Finnish, 3 Spanish. Other scripts (kana, Cyrillic, Hangul, Han, toned pinyin) route
+/// by script regardless. Takes effect at the next [`chimera_set_lyrics`] — the plug-in
+/// re-applies the current lyrics after a change.
 ///
 /// # Safety
 /// `h` must be a live handle. Null: no-op.
@@ -622,6 +622,7 @@ pub unsafe extern "C" fn chimera_set_language(h: *mut ChimeraHandle, code: u8) {
     h.lang = match code {
         1 => Lang::Tr,
         2 => Lang::Fi,
+        3 => Lang::Es,
         _ => Lang::En,
     };
 }
@@ -938,7 +939,13 @@ mod tests {
             chimera_set_lyrics(h, tr.as_ptr());
             chimera_render(h, buf.as_mut_ptr(), buf.len());
             assert_eq!(chimera_syllable_count(h), 2);
-            // script routing still wins under any selection: kana under Turkish
+            // Spanish: "hola" is o-la, 2 syllables
+            chimera_set_language(h, 3);
+            let es = std::ffi::CString::new("hola").unwrap();
+            chimera_set_lyrics(h, es.as_ptr());
+            chimera_render(h, buf.as_mut_ptr(), buf.len());
+            assert_eq!(chimera_syllable_count(h), 2);
+            // script routing still wins under any selection: kana under Spanish
             let jp = std::ffi::CString::new("さくら").unwrap();
             chimera_set_lyrics(h, jp.as_ptr());
             chimera_render(h, buf.as_mut_ptr(), buf.len());

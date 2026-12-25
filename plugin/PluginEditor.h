@@ -151,7 +151,7 @@ private:
     juce::ComboBox voiceBox;
     std::unique_ptr<juce::ComboBoxParameterAttachment> voiceAttachment;
 
-    // Latin-script lyrics language (English / Turkish / Finnish); the
+    // Latin-script lyrics language (English / Turkish / Finnish / Spanish); the
     // processor owns the value and saves it with the project.
     juce::Label langCaption;
     juce::ComboBox langBox;

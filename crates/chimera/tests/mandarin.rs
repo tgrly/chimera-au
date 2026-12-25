@@ -83,7 +83,7 @@ fn pinyin_with_tones_is_mandarin_and_without_is_english() {
     let text: Vec<&str> = t.iter().map(|x| x.0.as_str()).collect();
     assert_eq!(text, ["nǐ", "hǎo", "xiè", "xie", "ni3", "hao3", "de5", "Xī", "ān", "nǚ"]); // capitals kept
     let ipa: Vec<&str> = t.iter().map(|x| x.1.as_str()).collect();
-    assert_eq!(ipa, ["ni", "xaʊ̠", "ɕiɛ", "ɕiɛ", "ni", "xaʊ̠", "t˭ə", "ɕi", "ʔan", "ny"]);
+    assert_eq!(ipa, ["ni", "haʊ̠", "ɕiɛ", "ɕiɛ", "ni", "haʊ̠", "t˭ə", "ɕi", "ʔan", "ny"]);
     // the tones make it pinyin; none of them bends the pitch (a song sings its melody)
     assert!(t.iter().all(|x| x.2 == 0));
     // English: no tones, not pinyin. A word pinyin declines reads as it would without pinyin
@@ -136,7 +136,7 @@ fn erhua_merges_into_the_syllable_before() {
     assert_eq!(shown("一点儿"), "一=i 点儿=t˭iɛɻ");
     assert_eq!(shown("块儿"), "块儿=kʰu̠aɻ"); // uai → ua + ɻ (the off-glide gives way, the on-glide stays)
     assert_eq!(shown("哪儿"), "哪儿=naɻ");
-    assert_eq!(shown("一会儿"), "一=i 会儿=xweɻ");
+    assert_eq!(shown("一会儿"), "一=i 会儿=hweɻ");
     // 儿 as a word's own syllable
     assert_eq!(shown("女儿"), "女=ny 儿=ʔəɝ");
     assert_eq!(shown("儿子"), "儿=ʔəɝ 子=ts˭ɿ");

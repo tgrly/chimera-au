@@ -147,7 +147,7 @@ ChimeraAudioProcessorEditor::ChimeraAudioProcessorEditor (ChimeraAudioProcessor&
     langCaption.setJustificationType (juce::Justification::centredLeft);
     content.addAndMakeVisible (langCaption);
 
-    langBox.addItemList (juce::StringArray { "English", "Turkish", "Finnish" }, 1);
+    langBox.addItemList (juce::StringArray { "English", "Turkish", "Finnish", "Spanish" }, 1);
     langBox.setSelectedId (processor.lyricsLang.load() + 1, juce::dontSendNotification);
     langBox.onChange = [this]
     {

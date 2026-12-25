@@ -61,7 +61,7 @@ void chimera_set_param(ChimeraHandle* h, uint8_t index, double value);
 void chimera_set_lyrics(ChimeraHandle* h, const char* text_utf8);
 
 // Select the language Latin-script lyrics are read as: 0 English (default),
-// 1 Turkish, 2 Finnish. Other scripts (kana, Cyrillic, Hangul, Han, toned
+// 1 Turkish, 2 Finnish, 3 Spanish. Other scripts (kana, Cyrillic, Hangul, Han, toned
 // pinyin) route by script regardless. Takes effect at the next
 // chimera_set_lyrics(); re-apply the current lyrics after a change.
 void chimera_set_language(ChimeraHandle* h, uint8_t code);

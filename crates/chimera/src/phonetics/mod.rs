@@ -18,6 +18,8 @@ pub mod planner;
 pub mod russian;
 pub mod sing;
 pub mod songs;
+pub mod spanish;
+pub mod speak;
 pub mod syllables;
 pub mod turkish;
 pub mod vowel_data;
@@ -66,6 +68,9 @@ pub struct Segment {
     /// vowel said with them part-open (IPA combining diaeresis below); None or false: modal
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub breathy: Option<bool>,
+    /// Spanish /l/ may release laterally into a following stop; false for other front ends.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lateral_release: bool,
     /// a vowel that is a glide off the vowel before it: reached over this long (s) while that vowel
     /// lets go over the glide's own length, so the two are one movement, not two held targets;
     /// None: a vowel of its own
@@ -75,12 +80,40 @@ pub struct Segment {
     /// before ğ, "dağ" [daː]); None: as they give. An explicit `dur` wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub length: Option<f64>,
+    /// a lexical pitch contour on a syllable's vowel, as (share of the syllable's voiced rhyme,
+    /// semitones from the speaker's base pitch) points: speech draws it over the rhyme (to its
+    /// `word_end`), starting with the syllable's onset, instead of the intonation's accents. The
+    /// front end that knows the tones sets it (Mandarin: `mandarin::tone_pitch`). None: intonation
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pitch: Option<Vec<[f64; 2]>>,
+    /// Klatt's inherent and minimum durations (ms) for a sound the shared table doesn't know, set by
+    /// its front end (Mandarin's own vowels). None: the shared table
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inherent_ms: Option<[f64; 2]>,
+    /// said by English Speak's reader inside another language's phrase (English words in a
+    /// Mandarin line): the planner gives it English speech's timing and stop aspiration, as it
+    /// gives a whole English plan (`PlanOptions::english_speech`)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub english: bool,
 }
 
 impl Segment {
     pub fn new(ipa: &str) -> Segment {
         Segment { ipa: ipa.to_string(), ..Default::default() }
     }
+}
+
+/// One phrase of speech: segments plus how it ends and how long the pause after it is. Shared
+/// by the English and Spanish front-ends.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Phrase {
+    pub segments: Vec<Segment>,
+    pub intonation: Intonation,
+    /// pause after the phrase (s)
+    pub pause: f64,
+    /// the words said, one per word end in `segments`
+    pub words: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,6 +201,10 @@ pub struct Syllable {
     /// their second, more open target (~0.6).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub offglide_share: Option<f64>,
+    /// the lexical tone its front end read (Mandarin: 1-4, 5 neutral), after sandhi. A song
+    /// follows its melody instead, so it stays out of the JSON; speech (`speak::to_phrases`) says it
+    #[serde(skip)]
+    pub tone: Option<u8>,
 }
 
 /// Which end of its sung vowel a pitch bend sits at.

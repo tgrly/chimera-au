@@ -13,11 +13,15 @@
 //! - Tones are read, not sung: a song follows its melody. They decide the sandhi above and the
 //!   neutral tone's reduced vowel, and wait for speech to be drawn as pitch.
 //!
+//! [`SpokenPhrase`] says them (the Speak tab, through `speak::to_phrases`): each syllable's tone,
+//! after sandhi, rides on its vowel and the planner draws it as a pitch contour.
+//!
 //! [`Pinyin`] reads Mandarin typed as pinyin instead, with no lexicon: a Latin word that carries
 //! tones (marks, "nǐhǎo", or numbers, "ni3 hao3") and parses as pinyin. Toneless words stay
 //! English.
 
-use super::syllables::FrontEnd;
+use super::syllables::{FrontEnd, Lang, lyrics_in};
+use super::english::EnglishG2P;
 use super::{Segment, Syllable};
 use std::collections::HashMap;
 
@@ -184,6 +188,16 @@ fn onset_dur(ipa: &str, aspirated: Option<bool>) -> Option<f64> {
     }
 }
 
+/// The voice onset after f (s, from the constriction's opening; `Segment::vot`). With the planner's
+/// default (~27 ms) the lips opened on folds still apart, an [h] 10 dB louder than the [f] before
+/// it, and 方 饭 were heard as 憨 汉: THCHS-30's speakers' f runs level into the voice. s, sh and x
+/// are loud enough to cover theirs, so they keep the default.
+const F_VOT: f64 = 0.01;
+
+fn fricative_vot(ipa: &str) -> Option<f64> {
+    (ipa == "f").then_some(F_VOT)
+}
+
 /// Aspiration length of Mandarin's aspirated stops and affricates (s).
 const MANDARIN_VOT: f64 = 0.09;
 
@@ -210,7 +224,9 @@ fn voice_lag(ipa: &str, aspirated: Option<bool>) -> Option<f64> {
         (_, Some(true)) => Some(MANDARIN_VOT),
         ("p" | "t" | "k", Some(false)) => Some(0.015),
         ("tɕ" | "tʂ" | "ts", Some(false)) => Some(0.018),
-        ("f" | "x" | "ʂ", _) => Some(0.027),
+        ("f", _) => Some(F_VOT),
+        // h ([h] since it was [x]: its 27 ms kept, not measured again)
+        ("h" | "ʂ", _) => Some(0.027),
         ("s", _) => Some(0.034),
         _ => None,
     }
@@ -229,7 +245,9 @@ fn initial(i: &str) -> Option<(&'static str, Option<bool>)> {
         "l" => ("l", None),
         "g" => ("k", Some(false)),
         "k" => ("k", Some(true)),
-        "h" => ("x", None),
+        // [h], not the citation [x]: before a u medial the lips closed on the velar constriction,
+        // a silence then a release, and 花 话 火 黄 were heard as 瓜 挂 果 光 (h 21 % wrong, 6 % as [h])
+        "h" => ("h", None),
         "j" => ("tɕ", Some(false)),
         "q" => ("tɕ", Some(true)),
         "x" => ("ɕ", None),
@@ -375,7 +393,7 @@ pub fn pinyin_syllable(py: &str, text: &str) -> Option<Syllable> {
     }
     if let Some((ipa, aspirated)) = initial(ini) {
         // Mandarin's aspirated stops and affricates aspirate for ~80-100 ms, longer than English's
-        let vot = (aspirated == Some(true)).then_some(MANDARIN_VOT);
+        let vot = if aspirated == Some(true) { Some(MANDARIN_VOT) } else { fricative_vot(ipa) };
         onset.push(Segment { aspirated, vot, dur: onset_dur(ipa, aspirated), ..Segment::new(ipa) });
     }
     onset.extend(glide.iter().map(|g| Segment::new(g)));
@@ -390,6 +408,7 @@ pub fn pinyin_syllable(py: &str, text: &str) -> Option<Syllable> {
         closing: Some(CLOSING),
         voice_lag: initial(ini).and_then(|(ipa, aspirated)| voice_lag(ipa, aspirated)),
         onset_share: Some(ONSET_SHARE),
+        tone: Some(t),
         ..Default::default()
     })
 }
@@ -462,7 +481,7 @@ impl FrontEnd for Mandarin<'_> {
 pub struct Pinyin;
 
 /// A tone-marked vowel → (its letter, the tone).
-fn tone_mark(c: char) -> Option<(char, u8)> {
+pub(super) fn tone_mark(c: char) -> Option<(char, u8)> {
     const MARKS: [(&str, char); 6] = [("āáǎà", 'a'), ("ēéěè", 'e'), ("īíǐì", 'i'), ("ōóǒò", 'o'), ("ūúǔù", 'u'), ("ǖǘǚǜ", 'v')];
     MARKS.iter().find_map(|(m, b)| m.chars().position(|x| x == c).map(|k| (*b, k as u8 + 1)))
 }
@@ -522,7 +541,14 @@ const NEUTRAL_INSIDE: &[&str] = &[
 ];
 
 /// A word → (spelling, numbered pinyin) per syllable; None if it carries no tone or isn't pinyin.
+/// The longest pinyin word read (letters). Splitting recurses once per syllable, so an unbroken
+/// 10,000-letter "mā mā mā…" token overflowed the wasm stack and trapped; no real word comes near.
+const MAX_PINYIN_WORD: usize = 64;
+
 fn parse_pinyin(word: &str) -> Option<Vec<(String, String)>> {
+    if word.chars().count() > MAX_PINYIN_WORD {
+        return None;
+    }
     // pieces end at a tone number or an apostrophe; each letter keeps its spelling and its mark
     let mut pieces: Vec<(Vec<(char, char, u8)>, Option<u8>)> = vec![(Vec::new(), None)];
     let mut toned = false;
@@ -648,5 +674,152 @@ impl FrontEnd for Pinyin {
         let mut py: Vec<String> = sy.iter().map(|s| s.1.clone()).collect();
         third_tones(&mut py);
         sy.iter().zip(&py).filter_map(|((text, _), p)| pinyin_syllable(p, text)).collect()
+    }
+}
+
+/// A spoken syllable spelled with y- or w- (the only ones with no onset: one with no initial starts
+/// with [ʔ]) → its approximant and the vowel after it. Inside the rhyme, as singing has it, the glide
+/// ran on from the vowel before and the syllable wasn't heard at all: SenseVoice dropped 叶 爷 月 外
+/// 物 in 50-100 % of their THCHS-30 sentences.
+fn spoken_onglide(nucleus: &str) -> Option<(&'static str, &'static str)> {
+    Some(match nucleus {
+        "ia" => ("j", "a"),
+        "iɛ" => ("j", "ɛ"),
+        "iɑ" => ("j", "ɑ"),
+        "iʊ̠" => ("j", "ʊ̠"),
+        "iaʊ̠" => ("j", "aʊ̠"),
+        "iəʊ̠" => ("j", "əʊ̠"),
+        "i" => ("j", "i"),
+        "u̠a" => ("w", "a"),
+        // 我 keeps its rounding into the vowel: w straight into an open ɔ was heard as 了 or 罗
+        // (wo 20 % wrong, 5 % with it; the same for every w- syllable made the others worse)
+        "u̠ɔ" => ("w", "u̠ɔ"),
+        "u̠ɑ" => ("w", "ɑ"),
+        "u̠ə" => ("w", "ə"),
+        "u̠aɪ" => ("w", "aɪ"),
+        "u̠eɪ" => ("w", "eɪ"),
+        "u̠" => ("w", "u̠"),
+        "yɛ" => ("ɥ", "ɛ"),
+        "y" => ("ɥ", "y"),
+        _ => return None,
+    })
+}
+
+/// Phrase punctuation, Chinese and Latin: a phrase ends at a run of it, a question when the run
+/// has a ？ or ?.
+pub(super) fn is_phrase_punct(c: char) -> bool {
+    matches!(c, '。' | '｡' | '！' | '？' | '，' | '、' | '､' | '；' | '：' | '…' | '.' | '!' | '?' | ',' | ';' | ':' | '\n')
+}
+
+/// Chao's five pitch levels (1 low .. 5 high) in semitones from the speaker's base pitch: level 1
+/// a little under it, level 5 about two-thirds of an octave above (a speaker's tone range).
+fn chao_st(level: f64) -> f64 {
+    -2.0 + (level - 1.0) * 2.5
+}
+
+/// A Mandarin tone as the pitch contour speech draws on its syllable (`Segment::pitch`: share of the
+/// rhyme, semitones from the base): 1 high level (55), 2 rising (35), 3 low (21; dipping and rising,
+/// 214, as a phrase's last syllable), 4 high falling (51), and the neutral tone a short level that
+/// follows the tone before it (after 1 low-mid, after 3 higher).
+pub fn tone_pitch(tone: u8, prev: Option<u8>, phrase_end: bool) -> Vec<[f64; 2]> {
+    let chao: &[(f64, f64)] = match tone {
+        1 => &[(0.0, 5.0), (1.0, 5.0)],
+        2 => &[(0.0, 3.0), (0.3, 2.8), (1.0, 5.0)],
+        3 if phrase_end => &[(0.0, 2.0), (0.45, 1.0), (1.0, 4.0)],
+        3 => &[(0.0, 2.0), (0.6, 1.0), (1.0, 1.0)],
+        4 => &[(0.0, 5.0), (0.15, 5.0), (1.0, 1.0)],
+        _ => match prev {
+            Some(1) => &[(0.0, 2.5), (1.0, 2.0)],
+            Some(2) => &[(0.0, 3.0), (1.0, 2.5)],
+            Some(3) => &[(0.0, 4.0), (1.0, 4.0)],
+            Some(4) => &[(0.0, 1.5), (1.0, 1.0)],
+            _ => &[(0.0, 2.5), (1.0, 2.5)],
+        },
+    };
+    chao.iter().map(|&(share, level)| [share, chao_st(level)]).collect()
+}
+
+/// One Speak phrase as it's built from its runs (`speak::to_phrases`): the Mandarin runs read here,
+/// the other runs by their own readers. A Mandarin syllable is a word (each character lights as
+/// it's said); its vowel carries its tone's pitch contour (`tone_pitch`), a full tone stressed and
+/// the neutral tone not, and Mandarin's own vowel durations.
+#[derive(Default)]
+pub struct SpokenPhrase {
+    segments: Vec<Segment>,
+    words: Vec<String>,
+    /// the toned syllables' vowels (index in `segments`), tones, and the tone before (for the
+    /// neutral tone)
+    toned: Vec<(usize, u8, Option<u8>)>,
+    /// the tone just said, cleared by anything that isn't a toned syllable
+    prev: Option<u8>,
+}
+
+impl SpokenPhrase {
+    /// Segments another reader said (English, Turkish or Finnish words), and its words.
+    pub fn other(&mut self, segments: Vec<Segment>, words: Vec<String>) {
+        if segments.is_empty() {
+            return;
+        }
+        self.segments.extend(segments);
+        self.words.extend(words);
+        self.prev = None;
+    }
+
+    /// A Mandarin run: Han characters (with `zh` loaded) or toned pinyin, and the other scripts
+    /// Sing's router reads (kana, Hangul, Cyrillic).
+    pub fn mandarin(&mut self, text: &str, g2p: &EnglishG2P, zh: &MandarinLexicon) {
+        let segments = &mut self.segments;
+        let mut word = String::new();
+        for s in &lyrics_in(text, g2p, zh, Lang::En) {
+            let mut nucleus = s.nucleus.clone();
+            if let Some(t) = s.tone {
+                nucleus.stress = Some(u8::from(t != 5));
+            }
+            // spoken, l is the clear lateral, its tongue body held low: drawn toward a following
+            // i, [l] was as loud as the vowel and heard as y (李 刘 林 as 以 有 音). Sung, the body
+            // must reach a medial i before the beat (梁), so the song keeps [l].
+            segments.extend(s.onset.iter().map(|c| if s.tone.is_some() && c.ipa == "l" { Segment { ipa: "l̪".into(), ..c.clone() } } else { c.clone() }));
+            // spoken, y- and w- are the syllable's onset (sung, they stay in the rhyme, on the beat)
+            if s.tone.is_some()
+                && s.onset.is_empty()
+                && let Some((glide, rest)) = spoken_onglide(&nucleus.ipa)
+            {
+                segments.push(Segment::new(glide));
+                nucleus.ipa = rest.into();
+            }
+            if let Some(t) = s.tone {
+                // Mandarin's own vowels: durations the shared table doesn't have
+                nucleus.inherent_ms = super::durations::mandarin_vowel_ms(&nucleus.ipa).map(|(inh, min)| [inh, min]);
+                self.toned.push((segments.len(), t, self.prev));
+                self.prev = Some(t);
+            } else {
+                self.prev = None;
+            }
+            segments.push(nucleus);
+            segments.extend(s.coda.iter().cloned());
+            word.push_str(&s.text);
+            if s.tone.is_some() || s.word_end {
+                if let Some(last) = segments.last_mut() {
+                    last.word_end = Some(true);
+                }
+                self.words.push(std::mem::take(&mut word));
+            }
+        }
+    }
+
+    /// The phrase's segments, with the tones drawn, and its words; None when nothing is said. A
+    /// phrase has one ending, its last vowel, as the planner counts it: a third tone takes its
+    /// phrase-final contour only there, and that's the syllable a question raises (`hǎo ん?`: the
+    /// kana has no vowel, so hǎo ends the phrase).
+    pub fn finish(mut self) -> Option<(Vec<Segment>, Vec<String>)> {
+        if self.segments.is_empty() {
+            return None;
+        }
+        let body = crate::anatomy::human::BodyMix::MALE;
+        let last_vowel = self.segments.iter().rposition(|s| super::planner::is_vowel(&s.ipa, body));
+        for &(i, tone, prev) in &self.toned {
+            self.segments[i].pitch = Some(tone_pitch(tone, prev, Some(i) == last_vowel));
+        }
+        Some((self.segments, self.words))
     }
 }
